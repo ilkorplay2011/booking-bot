@@ -1,0 +1,169 @@
+import asyncio
+import logging
+import os
+
+from dotenv import load_dotenv
+from db import init_db, save_booking
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+
+load_dotenv()
+
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+ADMIN_ID = int(os.getenv("ADMIN_ID"))
+
+logging.basicConfig(level=logging.INFO)
+
+SERVICES = {
+    "consult": "Консультация",
+    "site": "Сайт под ключ",
+    "bot": "Telegram-бот",
+}
+
+
+# 1. Состояния пошаговой формы (FSM)
+class BookingForm(StatesGroup):
+    name = State()
+    service = State()
+    time = State()
+    confirm = State()
+
+
+# 2. Клавиатуры
+def start_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="Записаться", callback_data="start_booking")]
+        ]
+    )
+
+
+def services_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=title, callback_data=f"srv:{code}")]
+            for code, title in SERVICES.items()
+        ]
+    )
+
+
+def confirm_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="Подтвердить", callback_data="confirm:yes"),
+                InlineKeyboardButton(text="Отмена", callback_data="confirm:no"),
+            ]
+        ]
+    )
+
+
+dp = Dispatcher(storage=MemoryStorage())
+
+
+# 3. Старт и начало записи
+@dp.message(CommandStart())
+async def cmd_start(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer(
+        "Привет! Нажми кнопку ниже, чтобы оставить заявку:",
+        reply_markup=start_kb(),
+    )
+
+
+@dp.callback_query(F.data == "start_booking")
+async def begin_booking(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(BookingForm.name)
+    await callback.message.answer("Как тебя зовут?")
+    await callback.answer()
+
+
+# 4. Шаг 1: Имя
+@dp.message(BookingForm.name)
+async def get_name(message: Message, state: FSMContext):
+    await state.update_data(name=message.text.strip())
+    await state.set_state(BookingForm.service)
+    await message.answer("Выбери услугу:", reply_markup=services_kb())
+
+
+# 5. Шаг 2: Услуга (через инлайн-кнопку)
+@dp.callback_query(BookingForm.service, F.data.startswith("srv:"))
+async def get_service(callback: CallbackQuery, state: FSMContext):
+    code = callback.data.split(":", 1)[1]
+    service_title = SERVICES.get(code, "Не указана")
+    await state.update_data(service=service_title)
+    await state.set_state(BookingForm.time)
+    await callback.message.answer("Напиши удобную дату и время (например: завтра в 18:00):")
+    await callback.answer()
+
+
+# 6. Шаг 3: Время и предпросмотр
+@dp.message(BookingForm.time)
+async def get_time(message: Message, state: FSMContext):
+    await state.update_data(time=message.text.strip())
+    data = await state.get_data()
+    await state.set_state(BookingForm.confirm)
+    await message.answer(
+        f"Проверь заявку:\n\n"
+        f"• Имя: {data['name']}\n"
+        f"• Услуга: {data['service']}\n"
+        f"• Время: {data['time']}",
+        reply_markup=confirm_kb(),
+    )
+
+
+# 7. Шаг 4: Подтверждение или отмена
+@dp.callback_query(BookingForm.confirm, F.data == "confirm:yes")
+async def confirm_booking(callback: CallbackQuery, state: FSMContext, bot: Bot):
+    data = await state.get_data()
+    user = callback.from_user
+    username = f"@{user.username}" if user.username else f"ID {user.id}"
+
+    booking = await save_booking(
+        user_id=user.id,
+        username=username,
+        name=data["name"],
+        service=data["service"],
+        booking_time=data["time"],
+    )
+
+    await bot.send_message(
+        chat_id=ADMIN_ID,
+        text=(
+            f"Новая заявка #{booking.id}!\n\n"
+            f"От: {username}\n"
+            f"Имя: {data['name']}\n"
+            f"Услуга: {data['service']}\n"
+            f"Время: {data['time']}"
+        ),
+    )
+
+    await callback.message.edit_text("Заявка отправлена! Скоро свяжусь с тобой.")
+    await state.clear()
+    await callback.answer()
+
+
+@dp.callback_query(BookingForm.confirm, F.data == "confirm:no")
+async def cancel_booking(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await callback.message.edit_text("Заявка отменена. Нажми /start, чтобы начать заново.")
+    await callback.answer()
+
+
+async def main():
+    await init_db()
+    bot = Bot(token=BOT_TOKEN)
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
