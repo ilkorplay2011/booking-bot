@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Онлайн-запись</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>Онлайн-запись</h1>
+      <p class="subtitle">Выберите услугу и удобное время</p>
+    </header>
+
+    <form id="booking-form" class="card" novalidate>
+      <div class="field">
+        <label for="service">Услуга *</label>
+        <select id="service" name="service_id" required>
+          <option value="">Загрузка услуг...</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="date">Дата *</label>
+          <input id="date" name="date" type="date" required />
+        </div>
+        <div class="field">
+          <label for="time">Время *</label>
+          <input id="time" name="time" type="time" required />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="name">Ваше имя *</label>
+        <input
+          id="name"
+          name="name"
+          type="text"
+          maxlength="100"
+          placeholder="Например: Алексей"
+          autocomplete="name"
+          required
+        />
+      </div>
+
+      <div class="field">
+        <label for="phone">Телефон (необязательно)</label>
+        <input
+          id="phone"
+          name="phone"
+          type="tel"
+          maxlength="30"
+          placeholder="+7 (999) 123-45-67"
+          autocomplete="tel"
+        />
+      </div>
+
+      <div id="error-box" class="error-box" hidden></div>
+
+      <button id="submit-btn" type="submit" class="btn-primary">
+        Записаться
+      </button>
+    </form>
+
+    <section id="success-view" class="card success-card" hidden>
+      <div class="success-icon">✓</div>
+      <h2>Заявка отправлена!</h2>
+      <p id="success-details" class="success-details"></p>
+      <button id="close-btn" type="button" class="btn-primary">
+        Закрыть
+      </button>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

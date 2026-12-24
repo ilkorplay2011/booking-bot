@@ -21,5 +21,17 @@ services:
       db:
         condition: service_healthy
 
+  web:
+    build: .
+    command: uvicorn api:app --host 0.0.0.0 --port 8000
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:

@@ -17,12 +17,14 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
+    WebAppInfo,
 )
 
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID"))
+WEBAPP_URL = (os.getenv("WEBAPP_URL") or "").strip()
 
 logging.basicConfig(level=logging.INFO)
 
@@ -43,6 +45,23 @@ class BookingForm(StatesGroup):
 
 # 2. Клавиатуры
 def start_kb() -> InlineKeyboardMarkup:
+    if WEBAPP_URL:
+        return InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="Открыть форму записи",
+                        web_app=WebAppInfo(url=WEBAPP_URL),
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        text="Записаться в чате",
+                        callback_data="start_booking",
+                    )
+                ],
+            ]
+        )
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="Записаться", callback_data="start_booking")]

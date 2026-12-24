@@ -66,6 +66,7 @@ class Booking(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     service: Mapped[str] = mapped_column(String(100), nullable=False)
     booking_time: Mapped[str] = mapped_column(String(100), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(30), nullable=True, default=None)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=STATUS_NEW, server_default=STATUS_NEW
     )
@@ -94,6 +95,12 @@ async def init_db() -> None:
                     "ADD COLUMN IF NOT EXISTS reminder_sent BOOLEAN NOT NULL DEFAULT FALSE"
                 )
             )
+            await conn.execute(
+                text(
+                    "ALTER TABLE bookings "
+                    "ADD COLUMN IF NOT EXISTS phone VARCHAR(30)"
+                )
+            )
         elif dialect == "sqlite":
             result = await conn.execute(text("PRAGMA table_info(bookings)"))
             columns = {row[1] for row in result.fetchall()}
@@ -111,6 +118,10 @@ async def init_db() -> None:
                         "ADD COLUMN reminder_sent BOOLEAN NOT NULL DEFAULT 0"
                     )
                 )
+            if "phone" not in columns:
+                await conn.execute(
+                    text("ALTER TABLE bookings ADD COLUMN phone VARCHAR(30)")
+                )
 
     async with SessionLocal() as session:
         existing_count = (
@@ -127,7 +138,12 @@ async def init_db() -> None:
 
 
 async def save_booking(
-    user_id: int, username: str, name: str, service: str, booking_time: str
+    user_id: int,
+    username: str,
+    name: str,
+    service: str,
+    booking_time: str,
+    phone: str | None = None,
 ) -> Booking:
     async with SessionLocal() as session:
         booking = Booking(
@@ -136,6 +152,7 @@ async def save_booking(
             name=name,
             service=service,
             booking_time=booking_time,
+            phone=phone.strip() if phone and phone.strip() else None,
             status=STATUS_NEW,
         )
         session.add(booking)
