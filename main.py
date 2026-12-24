@@ -4,6 +4,7 @@ import os
 
 from dotenv import load_dotenv
 from db import init_db, save_booking
+from handlers.admin import admin_router
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
@@ -68,6 +69,7 @@ def confirm_kb() -> InlineKeyboardMarkup:
 
 
 dp = Dispatcher(storage=MemoryStorage())
+dp.include_router(admin_router)
 
 
 # 3. Старт и начало записи
