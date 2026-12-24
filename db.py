@@ -1,8 +1,19 @@
 import os
 from datetime import datetime
+from decimal import Decimal
 
 from dotenv import load_dotenv
-from sqlalchemy import BigInteger, DateTime, String, func, select, text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Numeric,
+    String,
+    func,
+    select,
+    text,
+    true,
+)
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -15,12 +26,34 @@ STATUS_CONFIRMED = "confirmed"
 STATUS_CANCELLED = "cancelled"
 VALID_STATUSES = {STATUS_NEW, STATUS_CONFIRMED, STATUS_CANCELLED}
 
+DEFAULT_SERVICES: list[tuple[str, Decimal]] = [
+    ("Консультация", Decimal("0")),
+    ("Сайт под ключ", Decimal("0")),
+    ("Telegram-бот", Decimal("0")),
+]
+
 engine = create_async_engine(DATABASE_URL, echo=False)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class Service(Base):
+    __tablename__ = "services"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    price: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal("0"), server_default="0"
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Booking(Base):
@@ -61,6 +94,19 @@ async def init_db() -> None:
                         "ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'new'"
                     )
                 )
+
+    async with SessionLocal() as session:
+        existing_count = (
+            await session.execute(select(func.count(Service.id)))
+        ).scalar_one()
+        if existing_count == 0:
+            session.add_all(
+                [
+                    Service(name=name, price=price, is_active=True)
+                    for name, price in DEFAULT_SERVICES
+                ]
+            )
+            await session.commit()
 
 
 async def save_booking(
@@ -145,3 +191,70 @@ async def get_booking_stats() -> dict[str, int]:
             counts[status_value] = count
     counts["all"] = total
     return counts
+
+
+async def get_all_bookings() -> list[Booking]:
+    stmt = select(Booking).order_by(Booking.created_at.desc(), Booking.id.desc())
+    async with SessionLocal() as session:
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+
+async def get_services(active_only: bool = True) -> list[Service]:
+    stmt = select(Service).order_by(Service.id.asc())
+    if active_only:
+        stmt = stmt.where(Service.is_active.is_(True))
+    async with SessionLocal() as session:
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+
+async def get_service_by_id(service_id: int) -> Service | None:
+    async with SessionLocal() as session:
+        return await session.get(Service, service_id)
+
+
+async def create_service(name: str, price: Decimal | int | float) -> Service:
+    async with SessionLocal() as session:
+        service = Service(
+            name=name.strip(),
+            price=Decimal(str(price)),
+            is_active=True,
+        )
+        session.add(service)
+        await session.commit()
+        await session.refresh(service)
+        return service
+
+
+async def update_service(
+    service_id: int,
+    *,
+    name: str | None = None,
+    price: Decimal | int | float | None = None,
+    is_active: bool | None = None,
+) -> Service | None:
+    async with SessionLocal() as session:
+        service = await session.get(Service, service_id)
+        if service is None:
+            return None
+        if name is not None:
+            service.name = name.strip()
+        if price is not None:
+            service.price = Decimal(str(price))
+        if is_active is not None:
+            service.is_active = is_active
+        await session.commit()
+        await session.refresh(service)
+        return service
+
+
+async def toggle_service_active(service_id: int) -> Service | None:
+    async with SessionLocal() as session:
+        service = await session.get(Service, service_id)
+        if service is None:
+            return None
+        service.is_active = not service.is_active
+        await session.commit()
+        await session.refresh(service)
+        return service

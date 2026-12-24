@@ -3,8 +3,8 @@ import logging
 import os
 
 from dotenv import load_dotenv
-from db import init_db, save_booking
-from handlers.admin import admin_router
+from db import Service, get_service_by_id, get_services, init_db, save_booking
+from handlers.admin import admin_router, format_price
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
@@ -48,13 +48,18 @@ def start_kb() -> InlineKeyboardMarkup:
     )
 
 
-def services_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=title, callback_data=f"srv:{code}")]
-            for code, title in SERVICES.items()
-        ]
-    )
+def services_kb(services: list[Service]) -> InlineKeyboardMarkup:
+    rows = []
+    for service in services:
+        label = (
+            f"{service.name} — {format_price(service.price)}"
+            if service.price and service.price > 0
+            else service.name
+        )
+        rows.append(
+            [InlineKeyboardButton(text=label, callback_data=f"srv:{service.id}")]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def confirm_kb() -> InlineKeyboardMarkup:
@@ -93,15 +98,28 @@ async def begin_booking(callback: CallbackQuery, state: FSMContext):
 @dp.message(BookingForm.name)
 async def get_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text.strip())
+    services = await get_services(active_only=True)
+    if not services:
+        await state.clear()
+        await message.answer(
+            "Сейчас нет доступных услуг для записи. Попробуйте позже."
+        )
+        return
     await state.set_state(BookingForm.service)
-    await message.answer("Выбери услугу:", reply_markup=services_kb())
+    await message.answer("Выбери услугу:", reply_markup=services_kb(services))
 
 
 # 5. Шаг 2: Услуга (через инлайн-кнопку)
 @dp.callback_query(BookingForm.service, F.data.startswith("srv:"))
 async def get_service(callback: CallbackQuery, state: FSMContext):
-    code = callback.data.split(":", 1)[1]
-    service_title = SERVICES.get(code, "Не указана")
+    raw_id = callback.data.split(":", 1)[1]
+    service_title = None
+    if raw_id.isdigit():
+        service = await get_service_by_id(int(raw_id))
+        if service and service.is_active:
+            service_title = service.name
+    if service_title is None:
+        service_title = SERVICES.get(raw_id, "Не указана")
     await state.update_data(service=service_title)
     await state.set_state(BookingForm.time)
     await callback.message.answer("Напиши удобную дату и время (например: завтра в 18:00):")
