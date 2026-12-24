@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     Numeric,
     String,
+    false,
     func,
     select,
     text,
@@ -68,6 +69,9 @@ class Booking(Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=STATUS_NEW, server_default=STATUS_NEW
     )
+    reminder_sent: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -84,6 +88,12 @@ async def init_db() -> None:
                     "ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'new'"
                 )
             )
+            await conn.execute(
+                text(
+                    "ALTER TABLE bookings "
+                    "ADD COLUMN IF NOT EXISTS reminder_sent BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
         elif dialect == "sqlite":
             result = await conn.execute(text("PRAGMA table_info(bookings)"))
             columns = {row[1] for row in result.fetchall()}
@@ -92,6 +102,13 @@ async def init_db() -> None:
                     text(
                         "ALTER TABLE bookings "
                         "ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'new'"
+                    )
+                )
+            if "reminder_sent" not in columns:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE bookings "
+                        "ADD COLUMN reminder_sent BOOLEAN NOT NULL DEFAULT 0"
                     )
                 )
 
@@ -198,6 +215,30 @@ async def get_all_bookings() -> list[Booking]:
     async with SessionLocal() as session:
         result = await session.execute(stmt)
         return list(result.scalars().all())
+
+
+async def get_confirmed_bookings_for_reminder() -> list[Booking]:
+    stmt = (
+        select(Booking)
+        .where(
+            Booking.status == STATUS_CONFIRMED,
+            Booking.reminder_sent.is_(False),
+        )
+        .order_by(Booking.id.asc())
+    )
+    async with SessionLocal() as session:
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+
+async def mark_reminder_sent(booking_id: int) -> bool:
+    async with SessionLocal() as session:
+        booking = await session.get(Booking, booking_id)
+        if booking is None:
+            return False
+        booking.reminder_sent = True
+        await session.commit()
+        return True
 
 
 async def get_services(active_only: bool = True) -> list[Service]:

@@ -1,10 +1,12 @@
 import asyncio
+from contextlib import suppress
 import logging
 import os
 
 from dotenv import load_dotenv
 from db import Service, get_service_by_id, get_services, init_db, save_booking
 from handlers.admin import admin_router, format_price
+from reminders import reminder_loop
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
@@ -182,7 +184,14 @@ async def cancel_booking(callback: CallbackQuery, state: FSMContext):
 async def main():
     await init_db()
     bot = Bot(token=BOT_TOKEN)
-    await dp.start_polling(bot)
+    reminder_task = asyncio.create_task(reminder_loop(bot))
+    try:
+        await dp.start_polling(bot)
+    finally:
+        reminder_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await reminder_task
+        await bot.session.close()
 
 
 if __name__ == "__main__":
